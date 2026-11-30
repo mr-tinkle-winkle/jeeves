@@ -12,7 +12,7 @@ Marking one teaches Jeeves:
     word model's grammar, so next time they're decoded as themselves instead of as the name; and its
     length counts toward what a false wake sounds like.
 From both kinds, once there are a few of each, the shortest a name can be said (and still be taken
-as the name) is set between the two: wake_word.learned_min_seconds.
+as the name) is set between the two, per name word: wake_word.learned_min_seconds_by_word.
 """
 from __future__ import annotations
 
@@ -152,25 +152,32 @@ class WakeClips:
         return added
 
     def relearn_length(self) -> dict[str, Any]:
-        """The shortest a name word can be said and still count, set between how long the real calls'
-        names were and how long the false wakes' were -- once there are three of each."""
-        own = self._call_words()
+        """For each name word, the shortest it can be said and still count: between how long it took in
+        real calls and in false wakes -- once there are three of each for that word.
 
-        def lengths(verdict: str) -> list[float]:
-            out = []
-            for it in self._load():
-                if it.get("verdict") != verdict:
-                    continue
-                for w in it.get("words") or []:
-                    if len(w) >= 3 and w[0] in own:
-                        out.append(float(w[2]))
-            return out
-        good, bad = lengths("good"), lengths("bad")
-        if len(good) < 3 or len(bad) < 3:
-            return {}
-        g, b = statistics.median(good), statistics.median(bad)
-        if b >= g:
-            return {}                     # (false wakes as long as real ones: length can't tell them apart)
-        cut = round((g + b) / 2, 3)
-        self.settings.set("wake_word.learned_min_seconds", cut)
-        return {"min_seconds": cut}
+        It was one number for every word of every name, from whoever's clips were marked: "Jeeves" said
+        slowly at your desk set it to 0.51 s, and then "Brian" (0.30 s) and a friend's quicker "Jeeves"
+        over Discord (0.42 s) scored 0.2 and never woke anything. Now it's per word, and never above three
+        quarters of how long that word took in the real calls (so a quicker voice still gets through)."""
+        own = self._call_words()
+        good: dict[str, list[float]] = {}
+        bad: dict[str, list[float]] = {}
+        for it in self._load():
+            into = good if it.get("verdict") == "good" else bad if it.get("verdict") == "bad" else None
+            if into is None:
+                continue
+            for w in it.get("words") or []:
+                if len(w) >= 3 and w[0] in own:
+                    into.setdefault(w[0], []).append(float(w[2]))
+        cuts: dict[str, float] = {}
+        for word in sorted(set(good) & set(bad)):
+            if len(good[word]) < 3 or len(bad[word]) < 3:
+                continue
+            g, b = statistics.median(good[word]), statistics.median(bad[word])
+            if b >= g:
+                continue                  # (false wakes as long as real ones: length can't tell them apart)
+            cuts[word] = round(min((g + b) / 2, 0.75 * g), 3)
+        self.settings.set("wake_word.learned_min_seconds_by_word", cuts)
+        if self.settings.get("wake_word.learned_min_seconds", 0):
+            self.settings.set("wake_word.learned_min_seconds", 0)    # (the old one number for all: retired)
+        return {"min_seconds": cuts} if cuts else {}

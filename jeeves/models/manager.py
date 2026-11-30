@@ -281,7 +281,9 @@ class ModelManager:
                 self.wake.extra_decoys = extra
                 self.wake.grammar_version += 1
             from .backends import WakeRecognizer
-            WakeRecognizer.MIN_SECONDS = float(self.settings.get("wake_word.learned_min_seconds", 0) or 0)
+            WakeRecognizer.MIN_SECONDS = {str(k): float(v) for k, v in
+                                          (self.settings.get("wake_word.learned_min_seconds_by_word", {})
+                                           or {}).items() if v}
             if not self.wake.loaded():
                 try:
                     self.wake.load()

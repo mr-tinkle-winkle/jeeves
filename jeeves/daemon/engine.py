@@ -226,6 +226,13 @@ class Engine:
         self._wake_words: dict[str, list[Any]] = {}
         from .wakeclips import WakeClips
         self.clips = WakeClips(self.settings, self.training)
+        if self.settings.get("wake_word.learned_min_seconds", 0):
+            # the old one length for every name word scored most names 0.2: learned again, per word
+            try:
+                self.clips.relearn_length()
+            except Exception:  # noqa: BLE001 -- never stops a start
+                log.exception("relearning name lengths failed")
+                self.settings.set("wake_word.learned_min_seconds", 0)
         self._mic_name, self._mic_checked = "", 0.0
         self._wakes: dict[str, list[float]] = {}                       # source -> when the wake model called (last minute)
         self._backup_guess: dict[str, str | None] = {}              # source -> the agent a missed call sounded like
@@ -303,12 +310,20 @@ class Engine:
                 self.publish("notice", {"text": "Jeeves is on"})
         else:
             self.abort()
-            self.models.unload_all()
             self.publish("notice", {"text": "Jeeves is off"})
             if self.on_exit is not None:
-                # off = the daemon stops; turning on starts a fresh one (GUI, `jeeves on`, `jeeves --toggle`).
-                # A moment's delay lets the reply to the request that switched it off go out first.
-                threading.Timer(0.5, self.on_exit).start()
+                # off = the daemon stops (and its models with it); turning on starts a fresh one (GUI, `jeeves
+                # on`, `jeeves --toggle`). A moment's delay lets the reply to the request that switched it off
+                # go out first. The models aren't unloaded first: that took seconds, and switching back on in
+                # them found the daemon still answering -- "on" went to it, and then it exited anyway.
+                exit_now = self.on_exit
+
+                def leave() -> None:
+                    if not self.is_on():         # (switched back on in the meantime: stay)
+                        exit_now()
+                threading.Timer(0.5, leave).start()
+            else:
+                self.models.unload_all()         # (no daemon to stop: in-process)
 
     def _refuse_if_off(self) -> bool:
         if self.is_on():

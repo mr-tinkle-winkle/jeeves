@@ -62,7 +62,8 @@ def test_marking_teaches_decoys_recordings_and_length(engine, monkeypatch):
     for c in [c for c in engine.clips.list() if not c["verdict"]]:
         res = engine.clips.mark(c["id"], True)
     assert res["recording"] == "Jeeves, what time is it"
-    assert 0.12 < engine.settings.get("wake_word.learned_min_seconds") < 0.42
+    cuts = engine.settings.get("wake_word.learned_min_seconds_by_word")
+    assert set(cuts) == {"jeeves"} and 0.12 < cuts["jeeves"] < 0.42
     assert len(engine.training.recordings()) == 6         # the "guh"s too, with what they really were
 
 
@@ -71,3 +72,23 @@ def test_only_the_last_ones_are_kept(engine, monkeypatch):
     for _ in range(3):
         engine.clips.add(b"\0\0" * 1600, "jeeves", "microphone")
     assert len(engine.clips.list()) == 2
+
+
+def test_a_learned_name_length_is_per_word_and_leaves_room_for_quicker_voices(engine):
+    from jeeves.models.backends import WakeRecognizer
+    for n in range(4):
+        cid = engine.clips.add(b"\0\0" * 1600, "jeeves", "microphone", "jeeves", 1.0, words=[["jeeves", 1.0, 0.60]])
+        engine.clips.update(cid, verdict="good")
+        cid = engine.clips.add(b"\0\0" * 1600, "jeeves", "microphone", "jeeves", 1.0, words=[["jeeves", 1.0, 0.10]])
+        engine.clips.update(cid, verdict="bad", said="guh")
+    engine.settings.set("wake_word.learned_min_seconds", 0.51)     # the old one-for-everything number
+    cut = engine.clips.relearn_length()["min_seconds"]["jeeves"]
+    assert cut == 0.35 and engine.settings.get("wake_word.learned_min_seconds") == 0
+    WakeRecognizer.MIN_SECONDS = {"jeeves": cut}
+    try:
+        assert WakeRecognizer.long_enough("jeeves", 0.42) == 1.0    # a quicker "Jeeves" (it was 0.2 at 0.51)
+        assert WakeRecognizer.long_enough("jeeves", 0.12) == 0.2    # a "guh"
+        assert WakeRecognizer.long_enough("brian", 0.30) == 1.0     # other names aren't touched
+    finally:
+        WakeRecognizer.MIN_SECONDS = {}
+    assert _wait(lambda: all(c["path"] for c in engine.clips.list()))    # (the audio is written before teardown)

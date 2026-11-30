@@ -32,7 +32,7 @@ _windows: list["MainWindow"] = []
 class MainWindow(QMainWindow):
     """Agents down the side; an agent's own tabs (overview, personality, voice, brain, abilities,
     sources, history) on the right; Activity, Models and Settings shared by all of them."""
-    _power_done = Signal(str)          # from the thread that starts/stops the daemon
+    _power_done = Signal(str, bool)    # from the thread that starts/stops the daemon: error, running now
 
     AGENT_TABS = ("overview", "personality", "voice", "brain", "abilities", "sources", "history")
 
@@ -432,15 +432,17 @@ class MainWindow(QMainWindow):
                 service.power_on() if on else service.power_off()
             except Exception as exc:  # noqa: BLE001 -- shown to the user
                 err = str(exc)
-            self._power_done.emit(err)
+            self._power_done.emit(err, service.running())
         threading.Thread(target=go, daemon=True).start()
 
-    def _after_power(self, err: str) -> None:
+    def _after_power(self, err: str, up: bool = False) -> None:
         self.power.setEnabled(True)
         if err:
             self._show_message(self, "Jeeves", err)
-        self.daemon._check()           # the poll reports the new state (and reloads settings when on)
-        self._connected(self.daemon.online)
+        # what's true now, from the thread that just checked -- the poll's "online" was from before the
+        # switch, so the window showed the old state (off after turning on) until the next poll
+        self.daemon.online = up
+        self.daemon.connected.emit(up)          # (-> _connected, and everything else that follows it)
 
     def _connected(self, ok: bool) -> None:
         if ok:

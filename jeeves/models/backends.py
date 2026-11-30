@@ -429,12 +429,13 @@ class WakeRecognizer:
         if seconds is None:
             return 1.0
         expected = 0.05 + 0.045 * len(word)          # "jeeves": 0.32 s
-        learned = WakeRecognizer.MIN_SECONDS        # (from your marked wake-ups: wakeclips.relearn_length)
+        # (from your marked wake-ups, for this word: wakeclips.relearn_length)
+        learned = WakeRecognizer.MIN_SECONDS.get(word, 0.0)
         if learned and seconds < learned:
             return 0.2
         return max(0.0, min(1.0, seconds / expected)) ** 2
 
-    MIN_SECONDS = 0.0
+    MIN_SECONDS: dict[str, float] = {}
 
     EXTRA_WORD_CONF = 0.55   # "evil" in "evil jeeves" must be heard this clearly, or it's plain "jeeves"
 

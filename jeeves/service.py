@@ -133,10 +133,17 @@ def _save_enabled(on: bool) -> None:
 
 
 def power_on() -> None:
-    """Switch on: remember it, then start a fresh daemon."""
+    """Switch on: remember it, then start a fresh daemon -- or, if one is still there (just switched off
+    and on its way out), tell it to stay, and check that it did."""
     if running():
-        ipc.call("power.set", on=True)
-        return
+        try:
+            if ipc.call("power.set", on=True):
+                time.sleep(0.8)                 # (past the moment a switched-off daemon would leave)
+                if running() and is_on():
+                    return
+        except ipc.DaemonError:
+            pass
+    wait_gone()
     _save_enabled(True)
     start()
 
@@ -146,8 +153,8 @@ def power_off() -> None:
     if running():
         try:
             ipc.call("power.set", on=False)
-        except ipc.DaemonUnavailable:
-            pass                       # it exited before answering: that's the point
+        except ipc.DaemonError:
+            pass                       # it exited (or started to) before answering: that's the point
         deadline = time.time() + 15
         while time.time() < deadline and running():
             time.sleep(0.2)

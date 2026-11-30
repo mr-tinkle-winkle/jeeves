@@ -105,3 +105,22 @@ def test_daemon_does_not_start_while_switched_off():
     _asyncio.run(_asyncio.wait_for(srv.serve(), 10))                # returns instead of serving
     from jeeves import service
     assert not service.running()
+
+def test_switching_off_and_straight_back_on_keeps_it_running(monkeypatch):
+    from jeeves import service
+    srv, stop = start_server()
+    srv.engine.on_exit = stop.set
+    started = []
+    monkeypatch.setattr(service, "start", lambda timeout=20: started.append(1))
+    try:
+        ipc.call("power.set", on=False)
+        service.power_on()                         # within the moment it takes to leave
+        time.sleep(1.0)
+        assert service.running() and ipc.call("power.get") is True and not started
+        assert not stop.is_set()                   # (the exit it had planned didn't happen)
+        ipc.call("power.set", on=False)
+        time.sleep(1.0)
+        assert stop.is_set()                       # left alone, off still stops it
+    finally:
+        stop.set()
+        srv.engine.timers.stop()
