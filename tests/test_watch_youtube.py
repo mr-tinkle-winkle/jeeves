@@ -182,8 +182,25 @@ def test_player_voice_controls_while_playing(engine, text, action):
     assert d.function == "youtube" and d.args == {"action": action}
 
 
+def _multimedia_works() -> bool:
+    """Whether Qt Multimedia can make an audio output here. With no audio server (a build sandbox),
+    Qt 6.12 crashes the whole process doing it (QMediaDevices segfaults), so it's tried in a child."""
+    import subprocess
+    import sys
+    probe = ("from PySide6.QtWidgets import QApplication; app = QApplication([]); "
+             "from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer; "
+             "p = QMediaPlayer(); o = QAudioOutput(); p.setAudioOutput(o)")
+    try:
+        return subprocess.run([sys.executable, "-c", probe], capture_output=True, timeout=60,
+                              env=dict(__import__("os").environ, QT_QPA_PLATFORM="offscreen")).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def test_player_controls(monkeypatch):
     pytest.importorskip("PySide6.QtMultimedia")
+    if not _multimedia_works():
+        pytest.skip("Qt Multimedia can't make an audio output here (no audio server)")
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])          # noqa: F841
     from jeeves.video_player import VideoPlayer

@@ -20,6 +20,7 @@ import json
 import shutil
 import statistics
 import subprocess
+import logging
 import threading
 import time
 import uuid
@@ -32,6 +33,8 @@ from .audio import to_wav
 
 MAX_SECONDS = 12
 RATE = 16000
+
+log = logging.getLogger(__name__)
 
 
 class WakeClips:
@@ -80,6 +83,12 @@ class WakeClips:
         return cid
 
     def _write(self, cid: str, pcm: bytes) -> None:
+        try:
+            self._write_files(cid, pcm)
+        except OSError as exc:            # (the folder went away meanwhile -- a reset, a test ending)
+            log.warning("couldn't save wake-up clip %s: %s", cid, exc)
+
+    def _write_files(self, cid: str, pcm: bytes) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         (self.folder / f"{cid}.raw").write_bytes(pcm)       # (for training; the mp3 is for listening)
         out = self.folder / f"{cid}.mp3"
