@@ -90,6 +90,14 @@ let
           pass
       EOF
       sed -i 's/^      //' $out/${python3.sitePackages}/espeakng_loader/__init__.py
+      # package metadata, as a real install has: nixpkgs' pythonMetadataCheckPhase looks the
+      # package up by name and compares its version (without this the build fails)
+      info=$out/${python3.sitePackages}/espeakng_loader-0.2.4.dist-info
+      mkdir -p $info
+      printf 'Metadata-Version: 2.1\nName: espeakng-loader\nVersion: 0.2.4\nSummary: Points kokoro-onnx at the system espeak-ng\n' > $info/METADATA
+      printf 'espeakng_loader\n' > $info/top_level.txt
+      printf 'Nix\n' > $info/INSTALLER
+      : > $info/RECORD
     '';
     pythonImportsCheck = [ "espeakng_loader" ];
   };
